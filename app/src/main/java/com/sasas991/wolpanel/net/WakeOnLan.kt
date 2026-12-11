@@ -1,5 +1,6 @@
 package com.sasas991.wolpanel.net
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.DatagramPacket
@@ -14,21 +15,25 @@ import java.net.InetAddress
  */
 object WakeOnLan {
 
-    /** Sends a magic packet for [mac] to [broadcast]:[port]. Throws on malformed MAC or I/O error. */
-    suspend fun send(mac: String, broadcast: String, port: Int) = withContext(Dispatchers.IO) {
-        val macBytes = parseMac(mac)
-        val payload = ByteArray(6 + 16 * macBytes.size)
-        for (i in 0 until 6) payload[i] = 0xFF.toByte()
-        for (i in 0 until 16) {
-            System.arraycopy(macBytes, 0, payload, 6 + i * macBytes.size, macBytes.size)
-        }
+    /** Sends a magic packet through Ethernet when available, otherwise the default network. */
+    suspend fun send(context: Context, mac: String, broadcast: String, port: Int) =
+        withContext(Dispatchers.IO) {
+            val macBytes = parseMac(mac)
+            val payload = ByteArray(6 + 16 * macBytes.size)
+            for (i in 0 until 6) payload[i] = 0xFF.toByte()
+            for (i in 0 until 16) {
+                System.arraycopy(macBytes, 0, payload, 6 + i * macBytes.size, macBytes.size)
+            }
 
-        val address = InetAddress.getByName(broadcast)
-        DatagramSocket().use { socket ->
-            socket.broadcast = true
-            socket.send(DatagramPacket(payload, payload.size, address, port))
+            val address = InetAddress.getByName(broadcast)
+            DatagramSocket().use { socket ->
+                // Bind before sending so Android routes this packet over the selected
+                // physical network instead of the current default (usually Wi-Fi).
+                EthernetNetwork.get(context)?.bindSocket(socket)
+                socket.broadcast = true
+                socket.send(DatagramPacket(payload, payload.size, address, port))
+            }
         }
-    }
 
     /** Parses "AA:BB:CC:DD:EE:FF" / "AA-BB-..." / "AABBCC..." into 6 bytes. */
     fun parseMac(mac: String): ByteArray {
