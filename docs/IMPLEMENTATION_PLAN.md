@@ -119,7 +119,7 @@ Keep the first version intentionally small. Add files only when implementation d
 
 ## 5. Milestones
 
-### Milestone 1 — Android IPC interface <badge>Complete</badge>
+### Milestone 1 — Android IPC interface — Complete
 
 **Scope**
 
@@ -137,7 +137,7 @@ Keep the first version intentionally small. Add files only when implementation d
 - Unknown device names produce a clear error and do not send a packet.
 - The existing Android UI, device persistence, Ethernet binding, and WoL behavior remain unchanged.
 
-### Milestone 2 — Termux HTTP bridge <badge>Complete</badge>
+### Milestone 2 — Termux HTTP bridge — Complete
 
 **Scope**
 
