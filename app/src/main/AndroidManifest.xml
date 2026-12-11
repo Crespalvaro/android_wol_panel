@@ -34,6 +34,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Termux bridge. The provider performs its own caller-package check
+            because the component must be exported for Termux to invoke it.
+        -->
+        <provider
+            android:name=".TermuxBridgeProvider"
+            android:authorities="com.sasas991.wolpanel.termux"
+            android:exported="true"
+            android:grantUriPermissions="false" />
     </application>
 
 </manifest>
