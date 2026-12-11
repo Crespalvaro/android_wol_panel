@@ -5,8 +5,8 @@
 
 ## Progress
 
-- [x] Milestone 1 — Android local HTTP API (implementation committed; device build/runtime verification remains part of end-to-end validation).
-- [x] Milestone 2 — Termux HTTP bridge (updated to call the Android local API; runtime verification remains).
+- [x] Milestone 1 — Android HTTP API over Termux-authenticated local socket (implementation committed; device build/runtime verification remains).
+- [x] Milestone 2 — Termux HTTP bridge (updated to use the local socket; runtime verification remains).
 - [ ] Milestone 3 — Web UI.
 - [ ] Milestone 4 — Termux deployment and integration.
 
@@ -27,7 +27,8 @@ Browser
   v
 Termux server (Python, standard library)
   |
-  | HTTP over 127.0.0.1:8767
+  | HTTP over Android abstract UNIX-domain socket
+  | peer UID checked against com.termux
   v
 WoL Panel Android foreground service
   |-- DeviceStore: registered device configuration
@@ -38,8 +39,8 @@ WoL Panel Android foreground service
 
 Responsibilities:
 
-- **Android app:** owns device records and performs status checks and WoL using the existing implementation. It hosts a loopback-only HTTP API in a foreground service.
-- **Termux server:** provides the browser-facing HTTP API and forwards requests to the Android API. It does not store device records or send WoL packets itself.
+- **Android app:** owns device records and performs status checks and WoL using the existing implementation. It hosts a non-exported foreground service and an abstract local socket restricted to the Termux app UID.
+- **Termux server:** provides the browser-facing HTTP API and forwards requests to the Android API over the local socket. It does not store device records or send WoL packets itself.
 - **Web UI:** displays the device list/status and sends a wake request for the selected device. It does not need its own device configuration store.
 
 The implementation uses Python's standard library only. Do not add a database, web framework, container, or dependency manager.
@@ -55,7 +56,7 @@ The implementation uses Python's standard library only. Do not add a database, w
 
 ### 3.2 Android-facing local HTTP API
 
-The Android app starts a foreground service when its main activity opens. The service listens only on `127.0.0.1:8767`; it is not exposed directly to the LAN.
+The Android app starts a foreground service when its main activity opens. The service listens on the Android abstract local socket `com.sasas991.wolpanel.termux`; it does not open a TCP port.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -63,7 +64,7 @@ The Android app starts a foreground service when its main activity opens. The se
 | `GET` | `/devices` | Return registered device names and online/offline status |
 | `POST` | `/devices/{URL-encoded-name}/wake` | Request WoL for a registered device |
 
-The wake endpoint accepts only the device name. MAC address, broadcast address, UDP port, and other configuration remain inside the Android app. The Android service resolves the exact, case-sensitive name from `DeviceStore` and invokes the existing `WakeOnLan.send()`.
+The service checks the socket peer UID against the installed `com.termux` package UID. The wake endpoint accepts only the device name. MAC address, broadcast address, UDP port, and other configuration remain inside the Android app. The service resolves the exact, case-sensitive name from `DeviceStore` and invokes the existing `WakeOnLan.send()`.
 
 The device-list operation uses the existing `Pinger` implementation, preserving Ethernet-bound probes. Unknown names return HTTP 404; duplicate names return HTTP 409. A successful wake response means the magic packet was dispatched, not that the target has completed booting.
 
@@ -88,7 +89,8 @@ Keep the first version intentionally small. Runtime state, logs, PID files, and 
 ### Milestone 1 — Android local HTTP API — Implemented
 
 - Replaced the exported ContentProvider with a non-exported foreground service.
-- Bind the HTTP server exclusively to loopback on port 8767.
+- Serve HTTP over an Android abstract UNIX-domain socket.
+- Restrict socket clients to the Termux app UID using peer credentials.
 - Implement `GET /devices` using `DeviceStore` and the existing Ethernet-aware `Pinger`.
 - Implement `POST /devices/{name}/wake` using the existing `WakeOnLan.send()`.
 - Start the service when the app opens and expose a Stop API notification action.
@@ -98,7 +100,7 @@ Keep the first version intentionally small. Runtime state, logs, PID files, and 
 
 - Create `termux/server.py` using Python's standard library.
 - Implement `GET /api/devices` and `POST /api/devices/{name}/wake`.
-- Forward requests to the Android loopback API.
+- Forward requests to the Android local socket.
 - Serve static files from `termux/www/`.
 - Default to loopback on port 8766; require HTTP Basic authentication before binding to a non-local interface.
 
