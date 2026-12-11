@@ -88,6 +88,7 @@ class LocalApiService : Service() {
                 stopSelf()
             }
         } finally {
+            runCatching { serverSocket?.close() }
             pool.shutdownNow()
             requestPool = null
             serverSocket = null
@@ -204,6 +205,7 @@ class LocalApiService : Service() {
             200 -> "OK"
             202 -> "Accepted"
             400 -> "Bad Request"
+            403 -> "Forbidden"
             404 -> "Not Found"
             409 -> "Conflict"
             else -> "Internal Server Error"
