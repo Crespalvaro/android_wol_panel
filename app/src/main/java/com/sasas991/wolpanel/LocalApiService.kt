@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.LocalServerSocket
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -111,7 +110,7 @@ class LocalApiService : Service() {
                 val requestLine = reader.readLine() ?: return
                 val parts = requestLine.split(" ")
                 if (parts.size < 2) {
-                    writeResponse(writer, 400, error("bad_request", "Malformed HTTP request"))
+                    writeResponse(writer, 400, errorPayload("bad_request", "Malformed HTTP request"))
                     return
                 }
                 // Consume headers. Requests do not have a body.
@@ -129,14 +128,14 @@ class LocalApiService : Service() {
                         HttpResponse(200, getDevices())
                     method == "POST" && path.startsWith(DEVICE_PREFIX) && path.endsWith(WAKE_SUFFIX) ->
                         wakeDevice(path)
-                    else -> HttpResponse(404, error("not_found", "Endpoint not found"))
+                    else -> HttpResponse(404, errorPayload("not_found", "Endpoint not found"))
                 }
                 writeResponse(writer, response.status, response.body)
             } catch (error: Exception) {
                 Log.w(TAG, "Request failed", error)
                 runCatching {
                     val writer = BufferedWriter(OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8))
-                    writeResponse(writer, 500, error("internal_error", "Request failed"))
+                    writeResponse(writer, 500, errorPayload("internal_error", "Request failed"))
                 }
             }
         }
@@ -161,29 +160,29 @@ class LocalApiService : Service() {
         }
         JSONObject().put("ok", true).put("devices", result)
     }.getOrElse { error ->
-        error("device_list_failed", error.message ?: "Could not load device list")
+        errorPayload("device_list_failed", error.message ?: "Could not load device list")
     }
 
     private fun wakeDevice(path: String): HttpResponse {
         val encodedName = path.removePrefix(DEVICE_PREFIX).removeSuffix(WAKE_SUFFIX)
         if (encodedName.isBlank() || encodedName.contains('/')) {
-            return HttpResponse(400, error("invalid_device_name", "A device name is required"))
+            return HttpResponse(400, errorPayload("invalid_device_name", "A device name is required"))
         }
         val name = runCatching {
             URLDecoder.decode(encodedName.replace("+", "%2B"), "UTF-8")
         }.getOrElse {
-            return HttpResponse(400, error("invalid_device_name", "Invalid URL-encoded device name"))
+            return HttpResponse(400, errorPayload("invalid_device_name", "Invalid URL-encoded device name"))
         }
         if (name.isBlank()) {
-            return HttpResponse(400, error("invalid_device_name", "A device name is required"))
+            return HttpResponse(400, errorPayload("invalid_device_name", "A device name is required"))
         }
 
         val matches = DeviceStore(applicationContext).load().filter { it.name == name }
         if (matches.isEmpty()) {
-            return HttpResponse(404, error("unknown_device", "No registered device named '$name'"))
+            return HttpResponse(404, errorPayload("unknown_device", "No registered device named '$name'"))
         }
         if (matches.size > 1) {
-            return HttpResponse(409, error("ambiguous_device", "More than one registered device is named '$name'"))
+            return HttpResponse(409, errorPayload("ambiguous_device", "More than one registered device is named '$name'"))
         }
 
         val device = matches.single()
@@ -196,7 +195,7 @@ class LocalApiService : Service() {
                 JSONObject().put("ok", true).put("accepted", true).put("device", device.name)
             )
         }.getOrElse { error ->
-            HttpResponse(500, error("wake_failed", error.message ?: "Could not send Wake-on-LAN packet"))
+            HttpResponse(500, errorPayload("wake_failed", error.message ?: "Could not send Wake-on-LAN packet"))
         }
     }
 
@@ -217,15 +216,11 @@ class LocalApiService : Service() {
         writer.write("Connection: close\r\n")
         writer.write("\r\n")
         writer.flush()
-        // The socket output stream is written directly to avoid character re-encoding.
-        // Recreate the JSON as UTF-8 bytes for correct non-ASCII device names.
-        // BufferedWriter has already emitted the headers.
-        val output = writer
-        output.write(String(bytes, StandardCharsets.UTF_8))
-        output.flush()
+        writer.write(String(bytes, StandardCharsets.UTF_8))
+        writer.flush()
     }
 
-    private fun error(code: String, message: String) =
+    private fun errorPayload(code: String, message: String) =
         JSONObject().put("ok", false).put("error", code).put("message", message)
 
     private fun buildNotification(): Notification {
@@ -234,11 +229,18 @@ class LocalApiService : Service() {
             this, 0, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL_ID)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("WoL Panel API running")
             .setContentText("Termux API: http://$HOST:$PORT")
             .setOngoing(true)
+            .setPriority(Notification.PRIORITY_LOW)
             .addAction(
                 Notification.Action.Builder(null, "Stop API", stopPendingIntent).build()
             )
