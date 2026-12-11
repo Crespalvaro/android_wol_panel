@@ -1,10 +1,11 @@
 package com.sasas991.wolpanel
 
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sasas991.wolpanel.ui.WolPanelScreen
@@ -13,6 +14,7 @@ import com.sasas991.wolpanel.ui.theme.WolPanelTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        startLocalApi()
         enableEdgeToEdge()
         setContent {
             WolPanelTheme {
@@ -32,6 +34,15 @@ class MainActivity : ComponentActivity() {
                     onMessageShown = vm::consumeMessage,
                 )
             }
+        }
+    }
+
+    private fun startLocalApi() {
+        val intent = Intent(this, LocalApiService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
         }
     }
 }
