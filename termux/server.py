@@ -180,7 +180,9 @@ def main() -> None:
         raise SystemExit("WOL_SERVER_PORT must be an integer") from exc
     if not 1 <= port <= 65535:
         raise SystemExit("WOL_SERVER_PORT must be between 1 and 65535")
-    token = os.environ.get("WOL_SERVER_TOKEN") or secrets.token_urlsafe(32)
+    configured_token = os.environ.get("WOL_SERVER_TOKEN")
+    generated_token = not configured_token
+    token = configured_token or secrets.token_urlsafe(32)
     if host not in {"127.0.0.1", "localhost", "::1"} and not token:
         raise SystemExit("A non-empty WOL_SERVER_TOKEN is required for LAN access.")
     httpd = ThreadingHTTPServer((host, port), WolRequestHandler)
@@ -190,7 +192,7 @@ def main() -> None:
     if token:
         print("HTTP Basic authentication enabled.", flush=True)
         print("LAN login username: wol", flush=True)
-        if "WOL_SERVER_TOKEN" not in os.environ:
+        if generated_token:
             print(f"Generated password for this run: {token}", flush=True)
         else:
             print("Password: value of WOL_SERVER_TOKEN", flush=True)
