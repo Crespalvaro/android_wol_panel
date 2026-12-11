@@ -3,6 +3,13 @@
 **Target branch:** `feature/ethernet-network-binding`  
 **Repository:** `Crespalvaro/android_wol_panel`
 
+## Progress
+
+- [x] Milestone 1 — Android IPC interface (implementation committed; device build/runtime verification remains part of end-to-end validation).
+- [x] Milestone 2 — Termux HTTP bridge (implementation and unit tests committed; live Android IPC verification remains part of end-to-end validation).
+- [ ] Milestone 3 — Web UI.
+- [ ] Milestone 4 — Termux deployment and integration.
+
 ## 1. Goal
 
 Add a small web interface for the existing WoL Panel Android app.
@@ -112,7 +119,7 @@ Keep the first version intentionally small. Add files only when implementation d
 
 ## 5. Milestones
 
-### Milestone 1 — Android IPC interface
+### Milestone 1 — Android IPC interface <badge>Complete</badge>
 
 **Scope**
 
@@ -130,7 +137,7 @@ Keep the first version intentionally small. Add files only when implementation d
 - Unknown device names produce a clear error and do not send a packet.
 - The existing Android UI, device persistence, Ethernet binding, and WoL behavior remain unchanged.
 
-### Milestone 2 — Termux HTTP bridge
+### Milestone 2 — Termux HTTP bridge <badge>Complete</badge>
 
 **Scope**
 
@@ -140,6 +147,7 @@ Keep the first version intentionally small. Add files only when implementation d
 - Serve static files from `termux/www/`.
 - Add minimal configuration for bind address and port. Use a dedicated port that does not conflict with the existing Termux services.
 - Keep the server independent of FreeHire, PiGallery2, and the existing Python HTTP server.
+- Default to loopback; require HTTP Basic authentication (configured through `WOL_SERVER_TOKEN`) before binding to a non-local interface.
 
 **Acceptance criteria**
 
@@ -147,6 +155,7 @@ Keep the first version intentionally small. Add files only when implementation d
 - A wake request containing only a device name reaches the Android app.
 - Android IPC errors and unknown devices are translated into useful HTTP responses.
 - No device database or WoL packet-sending code exists in the Termux server.
+- LAN binding is refused unless a password token is configured; the token is not stored in the repository.
 
 ### Milestone 3 — Web UI
 
