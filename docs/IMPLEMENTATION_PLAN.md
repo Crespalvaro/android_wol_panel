@@ -8,7 +8,7 @@
 - [x] Milestone 1 — Embedded Android HTTP server (implemented and verified on device).
 - [x] Milestone 2 — Termux HTTP bridge to Android loopback HTTP API (implemented and manually verified end-to-end).
 - [x] Milestone 3 — Web UI implementation committed; browser/device verification pending.
-- [ ] Milestone 4 — Termux deployment and integration.
+- [x] Milestone 4 — Termux deployment and integration scripts/documentation committed; on-device boot verification pending.
 
 ## 1. Goal
 
@@ -63,7 +63,7 @@ Android listens on `127.0.0.1:8767` only. It is not directly reachable from othe
 
 A successful wake response means the magic packet was dispatched, not that the target has completed booting. Unknown names return 404; duplicate names return 409.
 
-The Termux server defaults to loopback on port 8766. It requires HTTP Basic authentication when configured to listen on a non-local interface.
+The Termux server defaults to `0.0.0.0:8766` for trusted-LAN access. Authentication is disabled by default and can be enabled with `WOL_SERVER_TOKEN`.
 
 ## 4. Repository layout
 
@@ -96,7 +96,7 @@ termux/
 - Implement `GET /api/devices` and `POST /api/devices/{name}/wake`.
 - Forward requests to the Android embedded server over loopback HTTP.
 - Serve static files from `termux/www/`.
-- Default to loopback on port 8766; require HTTP Basic authentication before binding to a non-local interface.
+- Default to `0.0.0.0:8766`; authentication is optional and disabled by default.
 - Add unit tests for HTTP forwarding, response decoding, and error mapping.
 - Manually verify device listing, successful wake, unknown-device handling, and Android API unavailability.
 
@@ -110,12 +110,17 @@ termux/
 - Show pending/success/error state per wake action.
 - Use only the existing Termux API; do not add device state or WoL logic to the browser.
 
-### Milestone 4 — Termux deployment and integration
+### Milestone 4 — Termux deployment and integration — Scripts/documentation committed
 
-- Add setup, configuration, start/stop, and troubleshooting documentation.
-- Add simple start/stop scripts suitable for the existing Termux environment.
-- Verify browser → Termux HTTP → Android embedded HTTP server → existing WoL path.
+- Add `termux/wol-panel-service` with `start|stop|restart|status|logs` commands, PID validation/recovery, and separate runtime logs.
+- Add `termux/boot/start-wol-panel` as a Termux:Boot entry point delegating to the lifecycle manager.
+- Document installation into `~/bin` and `~/.termux/boot`.
 - Keep existing Termux services and their ports/configuration untouched.
+- On-device lifecycle and reboot verification remains pending.
+
+The Termux bridge starts at boot. The Android embedded API is a separate foreground
+service currently started when WoL Panel is opened; after a phone reboot, open
+WoL Panel before using the web UI.
 
 ## 6. Out of scope
 
