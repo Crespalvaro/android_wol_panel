@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.net.LocalServerSocket
+import android.net.LocalSocket
 import android.os.IBinder
 import android.util.Log
 import com.sasas991.wolpanel.data.DeviceStore
@@ -23,10 +25,6 @@ import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ExecutorService
@@ -41,7 +39,7 @@ import java.util.concurrent.Executors
  */
 class LocalApiService : Service() {
 
-    @Volatile private var serverSocket: ServerSocket? = null
+    @Volatile private var serverSocket: LocalServerSocket? = null
     @Volatile private var requestPool: ExecutorService? = null
     @Volatile private var serverThread: Thread? = null
 
@@ -63,7 +61,7 @@ class LocalApiService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -79,12 +77,9 @@ class LocalApiService : Service() {
         val pool = Executors.newCachedThreadPool()
         requestPool = pool
         try {
-            val socket = ServerSocket().apply {
-                reuseAddress = true
-                bind(InetSocketAddress(InetAddress.getByName(HOST), PORT), 16)
-            }
+            val socket = LocalServerSocket(SOCKET_NAME)
             serverSocket = socket
-            Log.i(TAG, "Local API listening on http://$HOST:$PORT")
+            Log.i(TAG, "Local API listening on abstract socket $SOCKET_NAME")
             while (!socket.isClosed) {
                 val client = socket.accept()
                 pool.execute { handleClient(client) }
@@ -101,9 +96,15 @@ class LocalApiService : Service() {
         }
     }
 
-    private fun handleClient(socket: Socket) {
+    private fun handleClient(socket: LocalSocket) {
         socket.use { client ->
             try {
+                val termuxUid = packageManager.getApplicationInfo(TERMUX_PACKAGE, 0).uid
+                if (client.peerCredentials.uid != termuxUid) {
+                    val deniedWriter = BufferedWriter(OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8))
+                    writeResponse(deniedWriter, 403, errorPayload("forbidden", "Only Termux may access this API"))
+                    return
+                }
                 client.soTimeout = CLIENT_TIMEOUT_MS
                 val reader = BufferedReader(InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8))
                 val writer = BufferedWriter(OutputStreamWriter(client.getOutputStream(), StandardCharsets.UTF_8))
@@ -238,7 +239,7 @@ class LocalApiService : Service() {
         return builder
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("WoL Panel API running")
-            .setContentText("Termux API: http://$HOST:$PORT")
+            .setContentText("Local API active for Termux")
             .setOngoing(true)
             .setPriority(Notification.PRIORITY_LOW)
             .addAction(
@@ -267,8 +268,8 @@ class LocalApiService : Service() {
 
     private companion object {
         const val TAG = "LocalApiService"
-        const val HOST = "127.0.0.1"
-        const val PORT = 8767
+        const val TERMUX_PACKAGE = "com.termux"
+        const val SOCKET_NAME = "com.sasas991.wolpanel.termux"
         const val NOTIFICATION_ID = 8767
         const val CHANNEL_ID = "wol_panel_local_api"
         const val ACTION_STOP = "com.sasas991.wolpanel.action.STOP_LOCAL_API"
