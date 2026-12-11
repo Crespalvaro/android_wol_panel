@@ -1,0 +1,22 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Boot entry point for the WoL Panel bridge.
+
+export HOME="/data/data/com.termux/files/home"
+export PREFIX="/data/data/com.termux/files/usr"
+export PATH="$PREFIX/bin:$HOME/bin"
+export WOL_PANEL_APP_DIR="${WOL_PANEL_APP_DIR:-$HOME/WakeOnLan/android_wol_panel/termux}"
+
+RUNTIME_DIR="$HOME/.wol-panel-runtime"
+BOOT_LOG="$RUNTIME_DIR/logs/boot.log"
+mkdir -p "$(dirname "$BOOT_LOG")"
+
+{
+    echo
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Termux boot: starting WoL Panel bridge"
+    sleep 10
+    "$HOME/bin/wol-panel-service" start
+    result=$?
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] WoL Panel boot start finished (exit $result)"
+} >> "$BOOT_LOG" 2>&1
+
+exit 0
