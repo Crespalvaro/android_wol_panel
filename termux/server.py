@@ -9,14 +9,13 @@ import json
 import mimetypes
 import os
 import sys
-import urllib.error
+import socket
 import urllib.parse
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ANDROID_API = os.environ.get("WOL_ANDROID_API", "http://127.0.0.1:8767").rstrip("/")
+ANDROID_SOCKET = "\\0com.sasas991.wolpanel.termux"
 WWW_DIR = Path(__file__).resolve().parent / "www"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
@@ -47,18 +46,40 @@ def android_call(method: str, arg: str | None = None) -> dict:
     else:
         raise BridgeError("Unsupported Android API operation")
 
-    request = urllib.request.Request(ANDROID_API + path, method=http_method)
+    request = (
+        f"{http_method} {path} HTTP/1.1\\r\\n"
+        "Host: localhost\\r\\n"
+        "Connection: close\\r\\n"
+        "Content-Length: 0\\r\\n"
+        "\\r\\n"
+    ).encode("ascii")
     try:
-        with urllib.request.urlopen(request, timeout=ANDROID_TIMEOUT_SECONDS) as response:
-            return decode_api_response(response.read())
-    except urllib.error.HTTPError as exc:
-        try:
-            return decode_api_response(exc.read())
-        except BridgeError:
-            raise BridgeError(f"Android API returned HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise BridgeError(f"Could not reach Android WoL API at {ANDROID_API}: {exc}") from exc
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(ANDROID_TIMEOUT_SECONDS)
+            connection.connect(ANDROID_SOCKET)
+            connection.sendall(request)
+            chunks = []
+            while True:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+    except (OSError, TimeoutError) as exc:
+        raise BridgeError(f"Could not reach Android WoL API socket: {exc}") from exc
 
+    raw = b"".join(chunks)
+    headers, separator, body = raw.partition(b"\\r\\n\\r\\n")
+    if not separator:
+        raise BridgeError("Android API returned an incomplete HTTP response")
+    try:
+        status_line = headers.split(b"\\r\\n", 1)[0].decode("ascii")
+        status = int(status_line.split(" ", 2)[1])
+    except (UnicodeDecodeError, IndexError, ValueError) as exc:
+        raise BridgeError("Android API returned an invalid HTTP status line") from exc
+    payload = decode_api_response(body)
+    if status >= 500 and payload.get("ok"):
+        raise BridgeError(f"Android API returned HTTP {status}")
+    return payload
 
 def error_status(payload: dict) -> int:
     code = payload.get("error")
@@ -66,6 +87,8 @@ def error_status(payload: dict) -> int:
         return 404
     if code == "ambiguous_device":
         return 409
+    if code == "forbidden":
+        return 403
     if code in {"invalid_device_name", "unknown_method"}:
         return 400
     return 502
@@ -183,7 +206,7 @@ def main() -> None:
     httpd = ThreadingHTTPServer((host, port), WolRequestHandler)
     httpd.auth_token = token  # type: ignore[attr-defined]
     print(f"WoL Panel bridge listening on http://{host}:{port}", flush=True)
-    print(f"Android API: {ANDROID_API}", flush=True)
+    print("Android IPC: Termux-authenticated local socket", flush=True)
     if token:
         print("HTTP Basic authentication enabled (username: wol).", flush=True)
     try:
