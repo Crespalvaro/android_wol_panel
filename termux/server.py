@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ANDROID_SOCKET = "\\0com.sasas991.wolpanel.termux"
+ANDROID_SOCKET = "\0com.sasas991.wolpanel.termux"
 WWW_DIR = Path(__file__).resolve().parent / "www"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
@@ -47,11 +47,11 @@ def android_call(method: str, arg: str | None = None) -> dict:
         raise BridgeError("Unsupported Android API operation")
 
     request = (
-        f"{http_method} {path} HTTP/1.1\\r\\n"
-        "Host: localhost\\r\\n"
-        "Connection: close\\r\\n"
-        "Content-Length: 0\\r\\n"
-        "\\r\\n"
+        f"{http_method} {path} HTTP/1.1\r\n"
+        "Host: localhost\r\n"
+        "Connection: close\r\n"
+        "Content-Length: 0\r\n"
+        "\r\n"
     ).encode("ascii")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
@@ -68,11 +68,11 @@ def android_call(method: str, arg: str | None = None) -> dict:
         raise BridgeError(f"Could not reach Android WoL API socket: {exc}") from exc
 
     raw = b"".join(chunks)
-    headers, separator, body = raw.partition(b"\\r\\n\\r\\n")
+    headers, separator, body = raw.partition(b"\r\n\r\n")
     if not separator:
         raise BridgeError("Android API returned an incomplete HTTP response")
     try:
-        status_line = headers.split(b"\\r\\n", 1)[0].decode("ascii")
+        status_line = headers.split(b"\r\n", 1)[0].decode("ascii")
         status = int(status_line.split(" ", 2)[1])
     except (UnicodeDecodeError, IndexError, ValueError) as exc:
         raise BridgeError("Android API returned an invalid HTTP status line") from exc
