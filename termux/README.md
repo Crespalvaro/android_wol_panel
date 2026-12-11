@@ -19,23 +19,24 @@ From the repository checkout in Termux:
 
 By default, the Termux server listens on **all network interfaces** at port
 8766, making the web UI accessible from other devices on the local network.
-It forwards API requests over HTTP to the Android app's embedded server at
-127.0.0.1:8767. Open WoL Panel first; its foreground service starts the
-embedded server and shows an ongoing notification with a **Stop API** action.
+Authentication is disabled by default, so devices on the trusted LAN can open
+the UI directly at `http://<phone-lan-ip>:8766/`.
 
-LAN access is protected by HTTP Basic authentication. If
-`WOL_SERVER_TOKEN` is not set, the server generates a fresh, random password
-each time it starts and prints it in the Termux session:
+The bridge forwards API requests over HTTP to the Android app's embedded
+server at `127.0.0.1:8767`. Open WoL Panel first; its foreground service
+starts the embedded server and shows an ongoing notification with a
+**Stop API** action.
 
-- Username: `wol`
-- Password: generated password printed at startup
+### Optional authentication
 
-Open `http://<phone-lan-ip>:8766/` on another device and enter those
-credentials. The generated password changes on every server restart. To use
-your own stable password, set `WOL_SERVER_TOKEN` before starting the server:
+To enable HTTP Basic authentication, set a password token before starting
+the server:
 
     export WOL_SERVER_TOKEN='replace-with-a-long-random-secret'
     python server.py
+
+The username is `wol` and the token is the password. If no token is set,
+authentication remains disabled.
 
 To restrict access to the phone itself, override the default bind address:
 
@@ -43,8 +44,8 @@ To restrict access to the phone itself, override the default bind address:
     python server.py
 
 You can also override the port with `WOL_SERVER_PORT` (default: `8766`).
-Do not expose this plain-HTTP service to the public internet; use it only on a
-trusted local network.
+This service is intended for a trusted local network. Do not expose its
+unauthenticated HTTP port to the public internet.
 
 ## HTTP API
 
@@ -70,4 +71,3 @@ boundary.
 - The Termux server does not store device records, probe hosts, or send WoL packets itself.
 - Android API connection failures are returned as HTTP 502.
 - Termux port 8766 is separate from the existing services.
-- The generated password is not stored; it changes when the server restarts.
