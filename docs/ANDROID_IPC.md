@@ -2,15 +2,13 @@
 
 The WoL Panel app hosts a small HTTP API from a foreground service. The service
 starts when the app is opened and remains available after its activity is closed.
-A persistent notification indicates that it is running; use **Stop API** in the
-notification to stop it.
+On Android 13 and newer, the app requests notification permission so the ongoing
+service notification and its **Stop API** action are visible.
 
-**Bind address:** `127.0.0.1`  
-**Port:** `8767`  
-**Base URL:** `http://127.0.0.1:8767`
-
-The API binds only to loopback. It is not exposed directly to Wi-Fi or Ethernet
-LAN clients. Termux connects over the phone's loopback interface.
+The HTTP protocol is carried over an Android abstract UNIX-domain socket named
+`com.sasas991.wolpanel.termux`. This is local IPC, not a TCP listener: no port is
+opened on Wi-Fi, Ethernet, or loopback. The service checks the connecting process
+UID against the installed Termux app UID before processing any request.
 
 ## Endpoints
 
@@ -77,6 +75,7 @@ Opening WoL Panel starts the local API foreground service. Android displays an
 ongoing notification while it runs. The notification's **Stop API** action stops
 the service. Reopen WoL Panel to start it again.
 
-The service is declared as a `connectedDevice` foreground service because it
-provides an active local-network interface for interacting with other devices.
-It uses no third-party HTTP server dependency.
+The service uses the `specialUse` foreground-service type because this local
+IPC server is not a data-sync, media, location, or connected-device service.
+The Android service is not exported. The abstract socket additionally checks
+the peer UID so only the Termux app can call it.
