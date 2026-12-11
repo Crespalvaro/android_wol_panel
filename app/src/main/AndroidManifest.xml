@@ -5,10 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-
-    <queries>
-        <package android:name="com.termux" />
-    </queries>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:allowBackup="true"
@@ -31,10 +30,13 @@
             </intent-filter>
         </activity>
 
-        <provider
-            android:name=".TermuxBridgeProvider"
-            android:authorities="com.sasas991.wolpanel.termux"
-            android:exported="true"
-            android:grantUriPermissions="false" />
+        <service
+            android:name=".LocalApiService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Embedded loopback HTTP API for the companion Termux bridge" />
+        </service>
     </application>
 </manifest>
