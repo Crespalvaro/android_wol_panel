@@ -31,15 +31,13 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Loopback-only HTTP API for the companion Termux bridge.
- *
- * The service owns no device data and delegates status checks and WoL to the
- * existing app implementations. It listens only on 127.0.0.1 so it is not a
- * LAN-facing server.
+ * HTTP API over an Android abstract local socket for the companion Termux bridge.
+ * Peer credentials restrict access to the installed Termux app UID.
  */
 class LocalApiService : Service() {
 
     @Volatile private var serverSocket: LocalServerSocket? = null
+    @Volatile private var stopping = false
     @Volatile private var requestPool: ExecutorService? = null
     @Volatile private var serverThread: Thread? = null
 
@@ -80,12 +78,12 @@ class LocalApiService : Service() {
             val socket = LocalServerSocket(SOCKET_NAME)
             serverSocket = socket
             Log.i(TAG, "Local API listening on abstract socket $SOCKET_NAME")
-            while (!socket.isClosed) {
+            while (!stopping) {
                 val client = socket.accept()
                 pool.execute { handleClient(client) }
             }
         } catch (error: Exception) {
-            if (serverSocket?.isClosed != true) {
+            if (!stopping) {
                 Log.e(TAG, "Local API stopped unexpectedly", error)
                 stopSelf()
             }
@@ -258,6 +256,7 @@ class LocalApiService : Service() {
     }
 
     override fun onDestroy() {
+        stopping = true
         serverSocket?.close()
         requestPool?.shutdownNow()
         serverThread = null
