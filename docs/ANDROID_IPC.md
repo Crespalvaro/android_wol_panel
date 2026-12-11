@@ -1,50 +1,73 @@
 # Android ↔ Termux HTTP API
 
-The WoL Panel app exposes a narrow Binder API through an exported Android
-ContentProvider. Termux invokes it with Android's `content call` command.
-The provider validates the Binder caller UID against the installed
-`com.termux` package before reading devices or sending a WoL packet.
+WoL Panel runs an embedded HTTP server inside an Android foreground service.
+It listens only on `127.0.0.1:8767`, so Termux can reach it over the phone's
+loopback interface while it is not exposed directly on Wi-Fi or Ethernet.
 
-No TCP listener is opened by the Android app. The Termux Python server is the
-only HTTP server and remains bound to loopback by default.
+The Termux Python server is a separate browser-facing HTTP bridge on
+`127.0.0.1:8766`. It forwards requests to the Android server using ordinary
+HTTP over TCP loopback. No ContentProvider, Binder IPC, Unix socket, or Android
+shell command is involved.
 
-## Binder methods
+## Android endpoints
+
+### Health
+
+```http
+GET http://127.0.0.1:8767/health
+```
+
+Returns `{"ok":true,"service":"wol-panel"}`.
 
 ### List devices
 
-Termux calls provider method `get_devices`. The provider loads devices from
-the existing `DeviceStore` and probes them with the existing `Pinger`.
-Probes retain the app's Ethernet network selection.
+```http
+GET http://127.0.0.1:8767/devices
+```
+
+The service loads devices from the existing `DeviceStore` and probes them
+with the existing `Pinger`. Probes retain the app's Ethernet network
+selection.
 
 ### Wake a device
 
-Termux calls provider method `wake_device` with the exact device name as its
-argument. The provider resolves it against `DeviceStore` and invokes the
-existing `WakeOnLan.send()` with the stored MAC, broadcast address, and UDP
-port. Duplicate names return `ambiguous_device`; unknown names return
-`unknown_device`. A successful response means the magic packet was
-dispatched, not that the target has completed booting.
+```http
+POST http://127.0.0.1:8767/devices/{URL-encoded-device-name}/wake
+```
 
-The provider returns Base64-encoded JSON in a Bundle field named `response`.
-This avoids parsing Android's human-readable Bundle formatting as JSON.
+The endpoint accepts only the device name. The app resolves it against
+`DeviceStore` and invokes the existing `WakeOnLan.send()` with the stored
+MAC, broadcast address, and UDP port. Duplicate names return HTTP 409;
+unknown names return HTTP 404. A successful response means the magic packet
+was dispatched, not that the target has completed booting.
 
-## Browser-facing Termux API
+## Lifecycle
 
-- `GET /api/devices`
-- `POST /api/devices/{URL-encoded-device-name}/wake`
+Opening WoL Panel starts the embedded HTTP server foreground service.
+Android displays an ongoing notification while it runs. The notification's
+**Stop API** action stops the service. Reopen WoL Panel to start it again.
 
-The browser-facing contract is unchanged. Termux uses only Python's standard
-library; there is no separate device store or duplicate WoL implementation.
+## Security boundary
+
+The Android server binds specifically to IPv4 loopback (`127.0.0.1`), not
+`0.0.0.0`, Wi-Fi, or Ethernet. This prevents direct access from other
+machines on the network. Loopback TCP does not provide Android caller-UID
+authentication: other apps running on the same phone may also be able to
+connect. The API is intentionally narrow (read device names/status and
+request WoL); do not treat loopback binding as per-app authentication.
+
+The Termux browser-facing server defaults to loopback on port 8766. If it is
+exposed to the LAN, configure its HTTP Basic authentication token as described
+in `termux/README.md`.
 
 ## Termux diagnostics
 
-From the repository's `termux/` directory:
+From the repository's `termux/` directory, with WoL Panel open:
 
 ```sh
 python -c "import server; print(server.android_call('get_devices'))"
 ```
 
-Open WoL Panel once and make sure Termux is installed under package name
-`com.termux`. If the caller is denied, check that the installed app is the
-official Termux package and that the provider authority in the APK matches
-`content://com.sasas991.wolpanel.termux`.
+The Android server uses the existing `DeviceStore`, `Pinger`, and
+`WakeOnLan` implementations. Termux has no second device store and does not
+implement WoL itself.
