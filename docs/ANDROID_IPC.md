@@ -1,19 +1,34 @@
-# Android ↔ Termux IPC contract
+# Android ↔ Termux HTTP API
 
-**Provider authority:** `com.sasas991.wolpanel.termux`  
-**Caller:** Termux (`com.termux`) only
+The WoL Panel app hosts a small HTTP API from a foreground service. The service
+starts when the app is opened and remains available after its activity is closed.
+A persistent notification indicates that it is running; use **Stop API** in the
+notification to stop it.
 
-The Android app exposes a small `ContentProvider.call()` interface. Termux invokes it with Android's `content call` command. The provider returns one Base64-encoded UTF-8 JSON document in the Bundle field named `payload`. Base64 avoids ambiguity from Android's human-readable Bundle formatting.
+**Bind address:** `127.0.0.1`  
+**Port:** `8767`  
+**Base URL:** `http://127.0.0.1:8767`
 
-## Operations
+The API binds only to loopback. It is not exposed directly to Wi-Fi or Ethernet
+LAN clients. Termux connects over the phone's loopback interface.
 
-### List registered devices
+## Endpoints
 
-```sh
-content call --uri content://com.sasas991.wolpanel.termux --method get_devices
+### Health
+
+```http
+GET /health
 ```
 
-Decoded JSON:
+Returns `{"ok":true,"service":"wol-panel"}`.
+
+### List devices
+
+```http
+GET /devices
+```
+
+Example:
 
 ```json
 {
@@ -25,15 +40,22 @@ Decoded JSON:
 }
 ```
 
-Status values are `online` and `offline`. The provider probes each registered device using the app's existing `Pinger` implementation. Probes run concurrently and retain its Ethernet-network selection.
+The service loads devices from the existing `DeviceStore` and probes them with
+the existing `Pinger`. Probes retain the app's Ethernet network selection.
 
-### Wake a registered device by name
+### Wake a device
 
-```sh
-content call --uri content://com.sasas991.wolpanel.termux --method wake_device --arg "Desktop PC"
+```http
+POST /devices/{URL-encoded-device-name}/wake
 ```
 
-Decoded success response:
+Example:
+
+```http
+POST /devices/Desktop%20PC/wake
+```
+
+Success returns HTTP 202:
 
 ```json
 {
@@ -43,32 +65,18 @@ Decoded success response:
 }
 ```
 
-The provider resolves the exact, case-sensitive name from `DeviceStore` and invokes the existing `WakeOnLan.send()` with the stored MAC, broadcast address, and UDP port. Duplicate names are rejected as ambiguous.
+Only the device name is accepted. The app resolves it against `DeviceStore`
+and invokes the existing `WakeOnLan.send()` with the stored MAC, broadcast
+address, and UDP port. Duplicate names return HTTP 409; unknown names return
+HTTP 404. A successful response means the magic packet was dispatched, not
+that the target has completed booting.
 
-A successful response means the magic packet was sent; it does not mean the target has finished waking. The next device-list request reports its observed status.
+## Lifecycle
 
-## Errors
+Opening WoL Panel starts the local API foreground service. Android displays an
+ongoing notification while it runs. The notification's **Stop API** action stops
+the service. Reopen WoL Panel to start it again.
 
-Errors use this shape:
-
-```json
-{
-  "ok": false,
-  "error": "unknown_device",
-  "message": "No registered device named 'Missing PC'"
-}
-```
-
-Possible error codes include `unknown_method`, `invalid_device_name`, `unknown_device`, `ambiguous_device`, `device_list_failed`, and `wake_failed`.
-
-Calls from packages other than `com.termux` are rejected with a `SecurityException`. The provider must be exported so Termux can call it; the package check is therefore enforced inside the provider.
-
-## Termux response parsing
-
-The `content call` output includes a Bundle field similar to:
-
-```text
-Result: Bundle[{payload=eyJvayI6dHJ1ZS...}]
-```
-
-The server should extract the Base64 value from `payload`, Base64-decode it, then parse the resulting JSON. Treat a missing payload or a non-zero command exit as an IPC failure.
+The service is declared as a `connectedDevice` foreground service because it
+provides an active local-network interface for interacting with other devices.
+It uses no third-party HTTP server dependency.
