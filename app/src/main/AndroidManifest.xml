@@ -4,14 +4,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
-
-    <!-- Needed on API 30+ so the app can resolve the Termux package for SSH launches. -->
-    <queries>
-        <package android:name="com.termux" />
-    </queries>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <application
         android:allowBackup="true"
@@ -30,20 +27,13 @@
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!--
-            Termux bridge. The provider performs its own caller-package check
-            because the component must be exported for Termux to invoke it.
-        -->
-        <provider
-            android:name=".TermuxBridgeProvider"
-            android:authorities="com.sasas991.wolpanel.termux"
-            android:exported="true"
-            android:grantUriPermissions="false" />
+        <service
+            android:name=".LocalApiService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
     </application>
-
 </manifest>
