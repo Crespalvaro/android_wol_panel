@@ -55,17 +55,17 @@ class TermuxBridgeProvider : ContentProvider() {
         val statuses = runBlocking {
             devices.map { device ->
                 async(Dispatchers.IO) {
-                    device.name to Pinger.isOnline(appContext, device.host, device.pingPort)
+                    Pinger.isOnline(appContext, device.host, device.pingPort)
                 }
-            }.awaitAll().toMap()
+            }.awaitAll()
         }
 
         val result = JSONArray()
-        devices.forEach { device ->
+        devices.forEachIndexed { index, device ->
             result.put(
                 JSONObject()
                     .put("name", device.name)
-                    .put("status", if (statuses[device.name] == true) "online" else "offline")
+                    .put("status", if (statuses[index]) "online" else "offline")
             )
         }
 
