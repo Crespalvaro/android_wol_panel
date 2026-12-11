@@ -8,28 +8,31 @@ import hmac
 import json
 import mimetypes
 import os
+import re
+import subprocess
 import sys
-import socket
-import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
-ANDROID_SOCKET = "\0com.sasas991.wolpanel.termux"
+CONTENT_COMMAND = "/system/bin/content"
+CONTENT_URI = "content://com.sasas991.wolpanel.termux"
 WWW_DIR = Path(__file__).resolve().parent / "www"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 ANDROID_TIMEOUT_SECONDS = 30
+RESPONSE_PATTERN = re.compile(r"response=([A-Za-z0-9+/=]+)")
 
 
 class BridgeError(Exception):
-    """An Android local-API or response-decoding failure."""
+    """An Android Binder IPC or response-decoding failure."""
 
 
-def decode_api_response(body: bytes) -> dict:
+def decode_api_response(encoded: str) -> dict:
     try:
+        body = base64.b64decode(encoded, validate=True)
         result = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BridgeError(f"Invalid Android API response: {exc}") from exc
     if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
         raise BridgeError("Android API returned an unexpected response")
@@ -37,49 +40,40 @@ def decode_api_response(body: bytes) -> dict:
 
 
 def android_call(method: str, arg: str | None = None) -> dict:
-    if method == "get_devices":
-        path = "/devices"
-        http_method = "GET"
-    elif method == "wake_device" and arg is not None:
-        path = "/devices/" + urllib.parse.quote(arg, safe="") + "/wake"
-        http_method = "POST"
-    else:
+    if method not in {"get_devices", "wake_device"}:
         raise BridgeError("Unsupported Android API operation")
+    if method == "wake_device" and (arg is None or not arg.strip()):
+        raise BridgeError("A device name is required")
 
-    request = (
-        f"{http_method} {path} HTTP/1.1\r\n"
-        "Host: localhost\r\n"
-        "Connection: close\r\n"
-        "Content-Length: 0\r\n"
-        "\r\n"
-    ).encode("ascii")
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(ANDROID_TIMEOUT_SECONDS)
-            connection.connect(ANDROID_SOCKET)
-            connection.sendall(request)
-            chunks = []
-            while True:
-                chunk = connection.recv(4096)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-    except (OSError, TimeoutError) as exc:
-        raise BridgeError(f"Could not reach Android WoL API socket: {exc}") from exc
+    command = [
+        CONTENT_COMMAND, "call",
+        "--uri", CONTENT_URI,
+        "--method", method,
+    ]
+    if arg is not None:
+        command.extend(["--arg", arg])
 
-    raw = b"".join(chunks)
-    headers, separator, body = raw.partition(b"\r\n\r\n")
-    if not separator:
-        raise BridgeError("Android API returned an incomplete HTTP response")
     try:
-        status_line = headers.split(b"\r\n", 1)[0].decode("ascii")
-        status = int(status_line.split(" ", 2)[1])
-    except (UnicodeDecodeError, IndexError, ValueError) as exc:
-        raise BridgeError("Android API returned an invalid HTTP status line") from exc
-    payload = decode_api_response(body)
-    if status >= 500 and payload.get("ok"):
-        raise BridgeError(f"Android API returned HTTP {status}")
-    return payload
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=ANDROID_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise BridgeError(f"Could not invoke Android WoL provider: {exc}") from exc
+
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or completed.stdout.strip()
+        raise BridgeError(f"Android provider call failed: {detail or completed.returncode}")
+
+    match = RESPONSE_PATTERN.search(completed.stdout)
+    if not match:
+        detail = completed.stdout.strip() or completed.stderr.strip()
+        raise BridgeError(f"Android provider returned no response field: {detail}")
+    return decode_api_response(match.group(1))
+
 
 def error_status(payload: dict) -> int:
     code = payload.get("error")
@@ -98,7 +92,7 @@ class WolRequestHandler(BaseHTTPRequestHandler):
     server_version = "WolPanelBridge/1.0"
 
     def log_message(self, fmt: str, *args) -> None:
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+        sys.stderr.write("%s - %s\\n" % (self.address_string(), fmt % args))
 
     def _authorized(self) -> bool:
         token = self.server.auth_token  # type: ignore[attr-defined]
@@ -152,7 +146,7 @@ class WolRequestHandler(BaseHTTPRequestHandler):
         if not encoded_name or "/" in encoded_name:
             self._send_json(400, {"error": "invalid_device_name", "message": "A device name is required"})
             return
-        name = urllib.parse.unquote(encoded_name)
+        name = unquote(encoded_name)
         if not name.strip():
             self._send_json(400, {"error": "invalid_device_name", "message": "A device name is required"})
             return
@@ -206,13 +200,13 @@ def main() -> None:
     httpd = ThreadingHTTPServer((host, port), WolRequestHandler)
     httpd.auth_token = token  # type: ignore[attr-defined]
     print(f"WoL Panel bridge listening on http://{host}:{port}", flush=True)
-    print("Android IPC: Termux-authenticated local socket", flush=True)
+    print("Android IPC: Termux-authenticated ContentProvider Binder call", flush=True)
     if token:
         print("HTTP Basic authentication enabled (username: wol).", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping WoL Panel bridge.", flush=True)
+        print("\\nStopping WoL Panel bridge.", flush=True)
     finally:
         httpd.server_close()
 
