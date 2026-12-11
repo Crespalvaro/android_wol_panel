@@ -5,9 +5,9 @@
 
 ## Progress
 
-- [x] Milestone 1 — Embedded Android HTTP server (implementation committed; device runtime verification pending).
-- [x] Milestone 2 — Termux HTTP bridge to Android loopback HTTP API (unit tests added; device runtime verification pending).
-- [ ] Milestone 3 — Web UI.
+- [x] Milestone 1 — Embedded Android HTTP server (implemented and verified on device).
+- [x] Milestone 2 — Termux HTTP bridge to Android loopback HTTP API (implemented and manually verified end-to-end).
+- [x] Milestone 3 — Web UI implementation committed; browser/device verification pending.
 - [ ] Milestone 4 — Termux deployment and integration.
 
 ## 1. Goal
@@ -81,7 +81,7 @@ termux/
 
 ## 5. Milestones
 
-### Milestone 1 — Embedded Android HTTP server — Implemented
+### Milestone 1 — Embedded Android HTTP server — Complete and device-verified
 
 - Start an Android foreground service when the app opens.
 - Host HTTP endpoints on `127.0.0.1:8767`.
@@ -90,7 +90,7 @@ termux/
 - Expose a health endpoint and a Stop API notification action.
 - Do not use a ContentProvider, Binder IPC, Unix socket, or Android-side TCP listener on external interfaces.
 
-### Milestone 2 — Termux HTTP bridge — Implemented
+### Milestone 2 — Termux HTTP bridge — Complete and manually verified
 
 - Create `termux/server.py` using Python's standard library.
 - Implement `GET /api/devices` and `POST /api/devices/{name}/wake`.
@@ -98,15 +98,17 @@ termux/
 - Serve static files from `termux/www/`.
 - Default to loopback on port 8766; require HTTP Basic authentication before binding to a non-local interface.
 - Add unit tests for HTTP forwarding, response decoding, and error mapping.
+- Manually verify device listing, successful wake, unknown-device handling, and Android API unavailability.
 
-### Milestone 3 — Web UI
+### Milestone 3 — Web UI — Implemented; runtime verification pending
 
-- Create a simple responsive `termux/www/index.html`.
+- Create a responsive `termux/www/index.html`.
 - Load devices from `GET /api/devices`.
-- Display each device's name and status.
+- Display each device's name and online/offline status.
 - Display exactly one Wake button for each device.
-- Refresh status periodically and provide a manual refresh affordance.
+- Refresh status every 15 seconds and provide a manual refresh button.
 - Show pending/success/error state per wake action.
+- Use only the existing Termux API; do not add device state or WoL logic to the browser.
 
 ### Milestone 4 — Termux deployment and integration
 
