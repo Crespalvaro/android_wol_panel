@@ -9,6 +9,7 @@ import http.client
 import json
 import mimetypes
 import os
+import secrets
 import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +19,7 @@ from urllib.parse import unquote, urlsplit
 ANDROID_HOST = "127.0.0.1"
 ANDROID_PORT = 8767
 WWW_DIR = Path(__file__).resolve().parent / "www"
-DEFAULT_HOST = "127.0.0.1"
+DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8766
 ANDROID_TIMEOUT_SECONDS = 30
 
@@ -179,18 +180,20 @@ def main() -> None:
         raise SystemExit("WOL_SERVER_PORT must be an integer") from exc
     if not 1 <= port <= 65535:
         raise SystemExit("WOL_SERVER_PORT must be between 1 and 65535")
-    token = os.environ.get("WOL_SERVER_TOKEN", "")
+    token = os.environ.get("WOL_SERVER_TOKEN") or secrets.token_urlsafe(32)
     if host not in {"127.0.0.1", "localhost", "::1"} and not token:
-        raise SystemExit(
-            "Refusing to listen on a non-local interface without WOL_SERVER_TOKEN. "
-            "Set a strong token to enable LAN access."
-        )
+        raise SystemExit("A non-empty WOL_SERVER_TOKEN is required for LAN access.")
     httpd = ThreadingHTTPServer((host, port), WolRequestHandler)
     httpd.auth_token = token  # type: ignore[attr-defined]
     print(f"WoL Panel web bridge listening on http://{host}:{port}", flush=True)
     print(f"Android embedded API: http://{ANDROID_HOST}:{ANDROID_PORT}", flush=True)
     if token:
-        print("HTTP Basic authentication enabled (username: wol).", flush=True)
+        print("HTTP Basic authentication enabled.", flush=True)
+        print("LAN login username: wol", flush=True)
+        if "WOL_SERVER_TOKEN" not in os.environ:
+            print(f"Generated password for this run: {token}", flush=True)
+        else:
+            print("Password: value of WOL_SERVER_TOKEN", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
