@@ -16,9 +16,9 @@ From the repository checkout in Termux:
 
     python server.py
 
-By default, the server listens on 127.0.0.1:8766 and forwards requests to the Android app at 127.0.0.1:8767. The Android app's API is loopback-only; it is not directly exposed to the LAN.
+By default, the server listens on 127.0.0.1:8766 and forwards requests to the Android app through an abstract UNIX-domain socket. The Android service verifies the peer UID against the installed Termux app, so other Android apps cannot call the WoL operations through this interface.
 
-To make the browser-facing Termux server reachable from other devices on the LAN, set a strong password token and bind to all interfaces:
+The browser-facing Termux server can be made reachable from other devices on the LAN by setting a strong password token and binding to all interfaces:
 
     export WOL_SERVER_HOST=0.0.0.0
     export WOL_SERVER_PORT=8766
@@ -27,8 +27,6 @@ To make the browser-facing Termux server reachable from other devices on the LAN
 
 When a token is configured, HTTP Basic authentication is enabled with username wol and the token as the password. The server refuses to bind to a non-local interface without a token.
 
-The Android API address can be overridden with WOL_ANDROID_API, but normally remains http://127.0.0.1:8767.
-
 ## HTTP API
 
 - GET /api/devices — returns the registered Android devices and their current status.
@@ -36,15 +34,20 @@ The Android API address can be overridden with WOL_ANDROID_API, but normally rem
 
 A successful wake request returns HTTP 202: the magic packet was dispatched, not proof that the target has completed booting.
 
-## Android API lifecycle
+## Android API lifecycle and diagnostics
 
-Open WoL Panel on the phone to start its local API foreground service. The ongoing Android notification shows that the API is active. Select **Stop API** in that notification to stop it. Reopen the app to start it again.
+Open WoL Panel on the phone to start its local API foreground service. On Android 13 and newer, allow notifications so the ongoing notification and its **Stop API** action are visible. Select **Stop API** in that notification to stop it. Reopen the app to start it again.
 
-The Android API listens only on 127.0.0.1:8767 and provides GET /health, GET /devices, and POST /devices/{name}/wake. It uses the app's existing DeviceStore, Pinger, and WakeOnLan implementations.
+Check the Android API from Termux with:
+
+    cd termux
+    python -c "import server; print(server.android_call('get_devices'))"
+
+The Android service uses the app's existing DeviceStore, Pinger, and WakeOnLan implementations. Its HTTP API is transported over the abstract local socket `com.sasas991.wolpanel.termux` and accepts connections only from the Termux app UID.
 
 ## Notes
 
 - The Termux server does not store device records, probe hosts, or send WoL packets itself.
-- Android API connection failures are returned as HTTP 502.
+- Android IPC connection failures are returned as HTTP 502.
 - The default Termux port is 8766, separate from the existing services.
 - Keep the token out of Git and shell history where possible. For persistent deployment, load it from a private Termux environment/configuration file rather than committing it.
