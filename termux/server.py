@@ -1,38 +1,36 @@
 #!/usr/bin/env python3
-"""Minimal HTTP bridge between the browser and the WoL Panel Android app."""
+"""HTTP bridge between the browser and the Android app's embedded HTTP API."""
 
 from __future__ import annotations
 
 import base64
 import hmac
+import http.client
 import json
 import mimetypes
 import os
-import re
-import subprocess
 import sys
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-CONTENT_COMMAND = "/system/bin/content"
-CONTENT_URI = "content://com.sasas991.wolpanel.termux"
+ANDROID_HOST = "127.0.0.1"
+ANDROID_PORT = 8767
 WWW_DIR = Path(__file__).resolve().parent / "www"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 ANDROID_TIMEOUT_SECONDS = 30
-RESPONSE_PATTERN = re.compile(r"response=([A-Za-z0-9+/=]+)")
 
 
 class BridgeError(Exception):
-    """An Android Binder IPC or response-decoding failure."""
+    """An Android embedded HTTP API or response-decoding failure."""
 
 
-def decode_api_response(encoded: str) -> dict:
+def decode_api_response(body: bytes) -> dict:
     try:
-        body = base64.b64decode(encoded, validate=True)
         result = json.loads(body.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BridgeError(f"Invalid Android API response: {exc}") from exc
     if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
         raise BridgeError("Android API returned an unexpected response")
@@ -40,39 +38,31 @@ def decode_api_response(encoded: str) -> dict:
 
 
 def android_call(method: str, arg: str | None = None) -> dict:
-    if method not in {"get_devices", "wake_device"}:
+    if method == "get_devices":
+        http_method, path = "GET", "/devices"
+    elif method == "wake_device" and arg is not None and arg.strip():
+        http_method = "POST"
+        path = "/devices/" + urllib.parse.quote(arg, safe="") + "/wake"
+    else:
         raise BridgeError("Unsupported Android API operation")
-    if method == "wake_device" and (arg is None or not arg.strip()):
-        raise BridgeError("A device name is required")
 
-    command = [
-        CONTENT_COMMAND, "call",
-        "--uri", CONTENT_URI,
-        "--method", method,
-    ]
-    if arg is not None:
-        command.extend(["--arg", arg])
-
+    connection = http.client.HTTPConnection(
+        ANDROID_HOST, ANDROID_PORT, timeout=ANDROID_TIMEOUT_SECONDS
+    )
     try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=ANDROID_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise BridgeError(f"Could not invoke Android WoL provider: {exc}") from exc
+        connection.request(http_method, path, headers={"Connection": "close"})
+        response = connection.getresponse()
+        body = response.read()
+    except (OSError, http.client.HTTPException, TimeoutError) as exc:
+        raise BridgeError(f"Could not reach Android embedded HTTP API at "
+                          f"{ANDROID_HOST}:{ANDROID_PORT}: {exc}") from exc
+    finally:
+        connection.close()
 
-    if completed.returncode != 0:
-        detail = completed.stderr.strip() or completed.stdout.strip()
-        raise BridgeError(f"Android provider call failed: {detail or completed.returncode}")
-
-    match = RESPONSE_PATTERN.search(completed.stdout)
-    if not match:
-        detail = completed.stdout.strip() or completed.stderr.strip()
-        raise BridgeError(f"Android provider returned no response field: {detail}")
-    return decode_api_response(match.group(1))
+    payload = decode_api_response(body)
+    if response.status >= 500 and payload.get("ok"):
+        raise BridgeError(f"Android API returned HTTP {response.status}")
+    return payload
 
 
 def error_status(payload: dict) -> int:
@@ -81,9 +71,7 @@ def error_status(payload: dict) -> int:
         return 404
     if code == "ambiguous_device":
         return 409
-    if code == "forbidden":
-        return 403
-    if code in {"invalid_device_name", "unknown_method"}:
+    if code == "invalid_device_name":
         return 400
     return 502
 
@@ -92,7 +80,7 @@ class WolRequestHandler(BaseHTTPRequestHandler):
     server_version = "WolPanelBridge/1.0"
 
     def log_message(self, fmt: str, *args) -> None:
-        sys.stderr.write("%s - %s\\n" % (self.address_string(), fmt % args))
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
     def _authorized(self) -> bool:
         token = self.server.auth_token  # type: ignore[attr-defined]
@@ -199,14 +187,14 @@ def main() -> None:
         )
     httpd = ThreadingHTTPServer((host, port), WolRequestHandler)
     httpd.auth_token = token  # type: ignore[attr-defined]
-    print(f"WoL Panel bridge listening on http://{host}:{port}", flush=True)
-    print("Android IPC: Termux-authenticated ContentProvider Binder call", flush=True)
+    print(f"WoL Panel web bridge listening on http://{host}:{port}", flush=True)
+    print(f"Android embedded API: http://{ANDROID_HOST}:{ANDROID_PORT}", flush=True)
     if token:
         print("HTTP Basic authentication enabled (username: wol).", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\\nStopping WoL Panel bridge.", flush=True)
+        print("\nStopping WoL Panel bridge.", flush=True)
     finally:
         httpd.server_close()
 
