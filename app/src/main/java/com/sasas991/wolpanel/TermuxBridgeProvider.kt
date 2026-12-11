@@ -106,9 +106,11 @@ class TermuxBridgeProvider : ContentProvider() {
     }
 
     private fun enforceTermuxCaller() {
-        val caller = callingPackage
-        if (caller != TERMUX_PACKAGE) {
-            throw SecurityException("Only $TERMUX_PACKAGE may access the WoL bridge (caller=$caller)")
+        val appContext = requireNotNull(context).applicationContext
+        val termuxUid = appContext.packageManager.getApplicationInfo(TERMUX_PACKAGE, 0).uid
+        val callerUid = Binder.getCallingUid()
+        if (callerUid != termuxUid) {
+            throw SecurityException("Only $TERMUX_PACKAGE may access the WoL bridge")
         }
     }
 
