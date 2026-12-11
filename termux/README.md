@@ -4,8 +4,8 @@ This directory contains the standalone HTTP bridge and web UI for the WoL Panel 
 
 ## Requirements
 
-- Termux installed on the Android phone.
-- The WoL Panel app installed and opened at least once. Opening it starts its local API foreground service.
+- Termux installed on the Android phone under package name `com.termux`.
+- The WoL Panel app installed.
 - Python 3 in Termux.
 
 No pip packages are required.
@@ -16,7 +16,7 @@ From the repository checkout in Termux:
 
     python server.py
 
-By default, the server listens on 127.0.0.1:8766 and forwards requests to the Android app through an abstract UNIX-domain socket. The Android service verifies the peer UID against the installed Termux app, so other Android apps cannot call the WoL operations through this interface.
+By default, the server listens on 127.0.0.1:8766 and invokes the Android app through its exported ContentProvider using Binder IPC. The provider verifies the caller UID against the installed Termux app before exposing device status or dispatching a WoL packet. No Android-side TCP port or foreground service is needed.
 
 The browser-facing Termux server can be made reachable from other devices on the LAN by setting a strong password token and binding to all interfaces:
 
@@ -34,20 +34,17 @@ When a token is configured, HTTP Basic authentication is enabled with username w
 
 A successful wake request returns HTTP 202: the magic packet was dispatched, not proof that the target has completed booting.
 
-## Android API lifecycle and diagnostics
+## Android IPC diagnostics
 
-Open WoL Panel on the phone to start its local API foreground service. On Android 13 and newer, allow notifications so the ongoing notification and its **Stop API** action are visible. Select **Stop API** in that notification to stop it. Reopen the app to start it again.
+Open WoL Panel once to ensure the app is installed and its ContentProvider is registered. Then, from the repository's `termux/` directory, run:
 
-Check the Android API from Termux with:
-
-    cd termux
     python -c "import server; print(server.android_call('get_devices'))"
 
-The Android service uses the app's existing DeviceStore, Pinger, and WakeOnLan implementations. Its HTTP API is transported over the abstract local socket `com.sasas991.wolpanel.termux` and accepts connections only from the Termux app UID.
+The Android provider uses the app's existing `DeviceStore`, `Pinger`, and `WakeOnLan` implementations. It does not store a second device list or implement WoL itself.
 
 ## Notes
 
 - The Termux server does not store device records, probe hosts, or send WoL packets itself.
-- Android IPC connection failures are returned as HTTP 502.
+- Android IPC failures are returned as HTTP 502.
 - The default Termux port is 8766, separate from the existing services.
 - Keep the token out of Git and shell history where possible. For persistent deployment, load it from a private Termux environment/configuration file rather than committing it.
