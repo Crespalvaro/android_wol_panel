@@ -5,8 +5,8 @@
 
 ## Progress
 
-- [x] Milestone 1 — Android HTTP API over Termux-authenticated local socket (implementation committed; device build/runtime verification remains).
-- [x] Milestone 2 — Termux HTTP bridge (updated to use the local socket; runtime verification remains).
+- [x] Milestone 1 — Android Binder API through a UID-validated ContentProvider (implementation committed; device runtime verification pending).
+- [x] Milestone 2 — Termux HTTP bridge using Android's `content call` command (unit tests added; device runtime verification pending).
 - [ ] Milestone 3 — Web UI.
 - [ ] Milestone 4 — Termux deployment and integration.
 
@@ -27,10 +27,10 @@ Browser
   v
 Termux server (Python, standard library)
   |
-  | HTTP over Android abstract UNIX-domain socket
-  | peer UID checked against com.termux
+  | /system/bin/content call (Binder IPC)
+  | caller UID verified as com.termux
   v
-WoL Panel Android foreground service
+WoL Panel Android ContentProvider (exported, UID-gated)
   |-- DeviceStore: registered device configuration
   |-- Pinger: online/offline status
   |-- WakeOnLan: sends the magic packet
@@ -39,8 +39,8 @@ WoL Panel Android foreground service
 
 Responsibilities:
 
-- **Android app:** owns device records and performs status checks and WoL using the existing implementation. It hosts a non-exported foreground service and an abstract local socket restricted to the Termux app UID.
-- **Termux server:** provides the browser-facing HTTP API and forwards requests to the Android API over the local socket. It does not store device records or send WoL packets itself.
+- **Android app:** owns device records and performs status checks and WoL using the existing implementation. Its exported provider exposes only two operations and checks the Binder caller UID against the installed Termux app UID.
+- **Termux server:** provides the browser-facing HTTP API and forwards requests to the Android provider using the Android `content` command. It does not store device records or send WoL packets itself.
 - **Web UI:** displays the device list/status and sends a wake request for the selected device. It does not need its own device configuration store.
 
 The implementation uses Python's standard library only. Do not add a database, web framework, container, or dependency manager.
@@ -54,25 +54,26 @@ The implementation uses Python's standard library only. Do not add a database, w
 | `GET` | `/api/devices` | Return registered devices and their current status |
 | `POST` | `/api/devices/{name}/wake` | Request WoL for the device identified by its registered name |
 
-### 3.2 Android-facing local HTTP API
+### 3.2 Android Binder API
 
-The Android app starts a foreground service when its main activity opens. The service listens on the Android abstract local socket `com.sasas991.wolpanel.termux`; it does not open a TCP port.
+The provider authority is `com.sasas991.wolpanel.termux`.
 
-| Method | Path | Purpose |
+| Provider method | Argument | Purpose |
 |---|---|---|
-| `GET` | `/health` | Check whether the Android API is running |
-| `GET` | `/devices` | Return registered device names and online/offline status |
-| `POST` | `/devices/{URL-encoded-name}/wake` | Request WoL for a registered device |
+| `get_devices` | none | Return registered device names and online/offline status |
+| `wake_device` | exact device name | Request WoL for a registered device |
 
-The service checks the socket peer UID against the installed `com.termux` package UID. The wake endpoint accepts only the device name. MAC address, broadcast address, UDP port, and other configuration remain inside the Android app. The service resolves the exact, case-sensitive name from `DeviceStore` and invokes the existing `WakeOnLan.send()`.
+The provider validates `Binder.getCallingUid()` against the installed `com.termux` package UID before processing either operation. The wake operation accepts only the device name. MAC address, broadcast address, UDP port, and other configuration remain inside the Android app. The provider resolves the exact, case-sensitive name from `DeviceStore` and invokes the existing `WakeOnLan.send()`.
 
-The device-list operation uses the existing `Pinger` implementation, preserving Ethernet-bound probes. Unknown names return HTTP 404; duplicate names return HTTP 409. A successful wake response means the magic packet was dispatched, not that the target has completed booting.
+The device-list operation uses the existing `Pinger` implementation, preserving Ethernet-bound probes. Unknown names return `unknown_device`; duplicate names return `ambiguous_device`. A successful wake response means the magic packet was dispatched, not that the target has completed booting.
 
-The foreground service displays an ongoing notification with a Stop API action. Reopen the Android app to start the service again.
+The provider returns Base64-encoded JSON in a Bundle field named `response`, avoiding parsing Android's human-readable Bundle formatting as JSON. The Android app does not open a TCP port and does not need a foreground service for this IPC.
 
 ## 4. Repository layout
 
 ```text
+app/src/main/java/com/sasas991/wolpanel/
+  TermuxBridgeProvider.kt
 termux/
   README.md
   server.py
@@ -86,23 +87,23 @@ Keep the first version intentionally small. Runtime state, logs, PID files, and 
 
 ## 5. Milestones
 
-### Milestone 1 — Android local HTTP API — Implemented
+### Milestone 1 — Android Binder API — Implemented
 
-- Replaced the exported ContentProvider with a non-exported foreground service.
-- Serve HTTP over an Android abstract UNIX-domain socket.
-- Restrict socket clients to the Termux app UID using peer credentials.
-- Implement `GET /devices` using `DeviceStore` and the existing Ethernet-aware `Pinger`.
-- Implement `POST /devices/{name}/wake` using the existing `WakeOnLan.send()`.
-- Start the service when the app opens and expose a Stop API notification action.
-- No shell commands, extra dependencies, device database, or duplicate WoL implementation.
+- Expose an Android ContentProvider at `content://com.sasas991.wolpanel.termux`.
+- Validate the Binder caller UID against the installed Termux app UID.
+- Implement `get_devices` using `DeviceStore` and the existing Ethernet-aware `Pinger`.
+- Implement `wake_device` using the existing `WakeOnLan.send()`.
+- Return Base64-encoded JSON for reliable `content call` transport.
+- No TCP listener, foreground service, device database, or duplicate WoL implementation.
 
 ### Milestone 2 — Termux HTTP bridge — Implemented
 
 - Create `termux/server.py` using Python's standard library.
 - Implement `GET /api/devices` and `POST /api/devices/{name}/wake`.
-- Forward requests to the Android local socket.
+- Forward requests through `/system/bin/content call`.
 - Serve static files from `termux/www/`.
 - Default to loopback on port 8766; require HTTP Basic authentication before binding to a non-local interface.
+- Add unit tests for provider response decoding, error mapping, and command arguments.
 
 ### Milestone 3 — Web UI
 
@@ -117,7 +118,7 @@ Keep the first version intentionally small. Runtime state, logs, PID files, and 
 
 - Add setup, configuration, start/stop, and troubleshooting documentation.
 - Add simple start/stop scripts suitable for the existing Termux environment.
-- Verify browser → Termux HTTP → Android local HTTP → existing WoL path.
+- Verify browser → Termux HTTP → Android Binder provider → existing WoL path.
 - Keep existing Termux services and their ports/configuration untouched.
 
 ## 6. Out of scope
