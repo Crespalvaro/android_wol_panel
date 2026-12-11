@@ -9,7 +9,6 @@ import http.client
 import json
 import mimetypes
 import os
-import secrets
 import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -180,22 +179,15 @@ def main() -> None:
         raise SystemExit("WOL_SERVER_PORT must be an integer") from exc
     if not 1 <= port <= 65535:
         raise SystemExit("WOL_SERVER_PORT must be between 1 and 65535")
-    configured_token = os.environ.get("WOL_SERVER_TOKEN")
-    generated_token = not configured_token
-    token = configured_token or secrets.token_urlsafe(32)
-    if host not in {"127.0.0.1", "localhost", "::1"} and not token:
-        raise SystemExit("A non-empty WOL_SERVER_TOKEN is required for LAN access.")
+    token = os.environ.get("WOL_SERVER_TOKEN", "")
     httpd = ThreadingHTTPServer((host, port), WolRequestHandler)
     httpd.auth_token = token  # type: ignore[attr-defined]
     print(f"WoL Panel web bridge listening on http://{host}:{port}", flush=True)
     print(f"Android embedded API: http://{ANDROID_HOST}:{ANDROID_PORT}", flush=True)
     if token:
-        print("HTTP Basic authentication enabled.", flush=True)
-        print("LAN login username: wol", flush=True)
-        if generated_token:
-            print(f"Generated password for this run: {token}", flush=True)
-        else:
-            print("Password: value of WOL_SERVER_TOKEN", flush=True)
+        print("HTTP Basic authentication enabled (username: wol).", flush=True)
+    else:
+        print("HTTP Basic authentication disabled.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
