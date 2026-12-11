@@ -1,0 +1,170 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Lifecycle manager for the Termux WoL Panel HTTP bridge.
+
+set -u
+
+APP_DIR="${WOL_PANEL_APP_DIR:-$HOME/WakeOnLan/android_wol_panel/termux}"
+SERVER_SCRIPT="$APP_DIR/server.py"
+RUNTIME_DIR="${WOL_PANEL_RUNTIME_DIR:-$HOME/.wol-panel-runtime}"
+PID_FILE="$RUNTIME_DIR/wol-panel.pid"
+LOG_DIR="$RUNTIME_DIR/logs"
+LOG_FILE="$LOG_DIR/wol-panel.log"
+
+PYTHON="${PREFIX:-/data/data/com.termux/files/usr}/bin/python"
+HOST="${WOL_SERVER_HOST:-0.0.0.0}"
+PORT="${WOL_SERVER_PORT:-8766}"
+
+mkdir -p "$LOG_DIR" || exit 1
+
+log() {
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+}
+
+read_pid() {
+    [ -f "$PID_FILE" ] || return 1
+    tr -d '[:space:]' < "$PID_FILE"
+}
+
+is_managed_process() {
+    local pid="$1" process_cwd command_line
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    [ -r "/proc/$pid/cmdline" ] && [ -e "/proc/$pid/cwd" ] || return 1
+    process_cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null)" || return 1
+    [ "$process_cwd" = "$APP_DIR" ] || return 1
+    command_line="$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || return 1
+    case "$command_line" in
+        *"$SERVER_SCRIPT"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+find_managed_process() {
+    local proc pid
+    for proc in /proc/[0-9]*; do
+        [ -d "$proc" ] || continue
+        pid="${proc##*/}"
+        if is_managed_process "$pid"; then
+            printf '%s\n' "$pid"
+            return 0
+        fi
+    done
+    return 1
+}
+
+start_service() {
+    local pid
+    if [ ! -f "$SERVER_SCRIPT" ]; then
+        log "ERROR: server.py not found: $SERVER_SCRIPT"
+        log "Set WOL_PANEL_APP_DIR to the repository's termux directory."
+        return 1
+    fi
+    if [ ! -x "$PYTHON" ]; then
+        log "ERROR: Termux Python not found: $PYTHON"
+        return 1
+    fi
+
+    pid="$(read_pid 2>/dev/null || true)"
+    if [ -n "$pid" ] && is_managed_process "$pid"; then
+        log "WoL Panel bridge is already running (PID $pid)."
+        return 0
+    fi
+
+    # Recover a running instance if its PID file was lost or became stale.
+    pid="$(find_managed_process 2>/dev/null || true)"
+    if [ -n "$pid" ]; then
+        printf '%s\n' "$pid" > "$PID_FILE"
+        log "Found existing WoL Panel bridge (PID $pid); refreshed PID file."
+        return 0
+    fi
+    rm -f "$PID_FILE"
+
+    log "Starting WoL Panel bridge on $HOST:$PORT ..."
+    (
+        cd "$APP_DIR" || exit 1
+        export WOL_SERVER_HOST="$HOST"
+        export WOL_SERVER_PORT="$PORT"
+        nohup "$PYTHON" "$SERVER_SCRIPT" >> "$LOG_FILE" 2>&1 < /dev/null &
+        echo "$!" > "$PID_FILE"
+    )
+
+    pid="$(read_pid 2>/dev/null || true)"
+    local attempt
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if [ -n "$pid" ] && is_managed_process "$pid"; then
+            log "WoL Panel bridge started (PID $pid)."
+            return 0
+        fi
+        sleep 1
+    done
+
+    rm -f "$PID_FILE"
+    log "ERROR: bridge did not remain running. Recent log output:"
+    tail -n 40 "$LOG_FILE" 2>/dev/null || true
+    return 1
+}
+
+stop_service() {
+    local pid attempt
+    pid="$(read_pid 2>/dev/null || true)"
+    if [ -z "$pid" ] || ! is_managed_process "$pid"; then
+        pid="$(find_managed_process 2>/dev/null || true)"
+    fi
+    if [ -z "$pid" ]; then
+        rm -f "$PID_FILE"
+        log "WoL Panel bridge is not running."
+        return 0
+    fi
+
+    log "Stopping WoL Panel bridge (PID $pid) ..."
+    kill -TERM "$pid" 2>/dev/null || true
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            rm -f "$PID_FILE"
+            log "WoL Panel bridge stopped."
+            return 0
+        fi
+        sleep 1
+    done
+
+    if is_managed_process "$pid"; then
+        log "Process did not stop gracefully; sending SIGKILL."
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE"
+    log "Stop signal sent."
+}
+
+status_service() {
+    local pid
+    pid="$(read_pid 2>/dev/null || true)"
+    if [ -n "$pid" ] && is_managed_process "$pid"; then
+        log "WoL Panel bridge is running (PID $pid) at http://$HOST:$PORT/"
+        return 0
+    fi
+    pid="$(find_managed_process 2>/dev/null || true)"
+    if [ -n "$pid" ]; then
+        printf '%s\n' "$pid" > "$PID_FILE"
+        log "WoL Panel bridge is running (PID $pid); PID file recovered."
+        return 0
+    fi
+    rm -f "$PID_FILE"
+    log "WoL Panel bridge is stopped."
+    return 1
+}
+
+show_logs() {
+    tail -n "${WOL_PANEL_LOG_LINES:-80}" -f "$LOG_FILE"
+}
+
+case "${1:-}" in
+    start)   start_service ;;
+    stop)    stop_service ;;
+    restart) stop_service && start_service ;;
+    status)  status_service ;;
+    logs)    show_logs ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status|logs}"
+        exit 2
+        ;;
+esac
