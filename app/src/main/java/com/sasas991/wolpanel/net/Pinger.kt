@@ -1,5 +1,6 @@
 package com.sasas991.wolpanel.net
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
@@ -10,26 +11,28 @@ import java.net.Socket
  * Probes whether a host is reachable.
  *
  * Android can rarely send raw ICMP without root, so [InetAddress.isReachable] is unreliable.
- * We therefore prefer a TCP connect to a known-open port when one is configured, and fall back
- * to [InetAddress.isReachable] (which may use ICMP or a port-7 TCP echo internally).
+ * When a TCP probe port is configured, the socket is explicitly bound to Ethernet when
+ * available, matching the network used by [WakeOnLan].
  */
 object Pinger {
 
     private const val TIMEOUT_MS = 1500
 
-    /** Returns true if [host] looks online. [pingPort] of 0 means "no TCP probe, use isReachable". */
-    suspend fun isOnline(host: String, pingPort: Int): Boolean = withContext(Dispatchers.IO) {
-        if (host.isBlank()) return@withContext false
+    /** Returns true if [host] looks online. [pingPort] of 0 uses the legacy reachability check. */
+    suspend fun isOnline(context: Context, host: String, pingPort: Int): Boolean =
+        withContext(Dispatchers.IO) {
+            if (host.isBlank()) return@withContext false
 
-        if (pingPort > 0 && tcpReachable(host, pingPort)) return@withContext true
+            if (pingPort > 0 && tcpReachable(context, host, pingPort)) return@withContext true
 
-        runCatching {
-            InetAddress.getByName(host).isReachable(TIMEOUT_MS)
-        }.getOrDefault(false)
-    }
+            runCatching {
+                InetAddress.getByName(host).isReachable(TIMEOUT_MS)
+            }.getOrDefault(false)
+        }
 
-    private fun tcpReachable(host: String, port: Int): Boolean = runCatching {
+    private fun tcpReachable(context: Context, host: String, port: Int): Boolean = runCatching {
         Socket().use { socket ->
+            EthernetNetwork.get(context)?.bindSocket(socket)
             socket.connect(InetSocketAddress(host, port), TIMEOUT_MS)
             true
         }
