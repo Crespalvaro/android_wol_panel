@@ -62,7 +62,7 @@ class WolViewModel(app: Application) : AndroidViewModel(app) {
         setWake(device.id, WakeSignal(WakePhase.SENDING, startedAt))
         viewModelScope.launch {
             val result = runCatching {
-                WakeOnLan.send(device.mac, device.broadcast, device.port)
+                WakeOnLan.send(getApplication(), device.mac, device.broadcast, device.port)
             }
             if (result.isFailure) {
                 val reason = result.exceptionOrNull()?.message ?: "unknown error"
@@ -88,7 +88,7 @@ class WolViewModel(app: Application) : AndroidViewModel(app) {
         val deadline = System.currentTimeMillis() + WAKE_WAIT_MS
         while (System.currentTimeMillis() < deadline) {
             setStatus(listOf(device.id), DeviceStatus.CHECKING)
-            if (Pinger.isOnline(device.host, device.pingPort)) {
+            if (Pinger.isOnline(getApplication(), device.host, device.pingPort)) {
                 setStatus(listOf(device.id), DeviceStatus.ONLINE)
                 return true
             }
@@ -153,7 +153,7 @@ class WolViewModel(app: Application) : AndroidViewModel(app) {
         setStatus(current.map { it.device.id }, DeviceStatus.CHECKING)
         current.forEach { ui ->
             viewModelScope.launch {
-                val online = Pinger.isOnline(ui.device.host, ui.device.pingPort)
+                val online = Pinger.isOnline(getApplication(), ui.device.host, ui.device.pingPort)
                 setStatus(listOf(ui.device.id), if (online) DeviceStatus.ONLINE else DeviceStatus.OFFLINE)
             }
         }
